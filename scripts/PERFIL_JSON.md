@@ -139,10 +139,16 @@ pendientes de una decisión explícita antes de tocarlos:
   aún no está en `_software/`, pero no debe generarlas automáticamente sin
   revisión: el texto en el JSON está en español y el estilo/curación actual
   de `_software/` es manual.
-- **`perfil.divulgacion`** (23 entradas): actividades de divulgación
+- **`perfil.divulgacion`** (25 entradas): actividades de divulgación
   científica. Podrían complementar `_talks/`, que ya incluye pláticas de
   divulgación curadas a mano (issue #17); antes de generarlas automáticamente
   habría que decidir cómo evitar duplicar charlas que ya están cargadas.
+  Las conferencias magistrales (keynotes) son las entradas con
+  `tipoParticipacion.nombre == "Conferencia magistral"` (`id == "2"`; 12 hoy,
+  2018–2026). Se curan a mano en `_talks/` con `keynote: true` (las que ya
+  tienen diapositivas o grabación se marcan en su entrada existente; las
+  demás son entradas nuevas sin `format` ni `link`); el script
+  `perfil_to_site.py` no las genera.
 - **`perfil.logros`** (10 entradas) y **`perfil.trayectoriaAcademica`** /
   **`trayectoriaProfesional`**: distinciones y trayectoria — información que
   cabría en la sección "Mario Graff" (`about.md`), pero requeriría redactar
