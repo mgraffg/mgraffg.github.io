@@ -14,10 +14,9 @@
       <p class="archive__item-excerpt" itemprop="description">{{ post.citation }}</p>
     {% endif %}
 
-    <p class="publication-links">
-      {% if post.paperurl %}<a href="{{ post.paperurl }}" target="_blank" rel="noopener">Download Paper</a>{% endif %}
-      {% if post.paperurl and post.scholarurl %} | {% endif %}
-      {% if post.scholarurl %}<a href="{{ post.scholarurl }}" target="_blank" rel="noopener">View on Google Scholar</a>{% endif %}
-    </p>
+    {% comment %}Per-article Google Scholar links were removed (review fix-1 of issue 30): they 404 for visitors without Scholar cookies.{% endcomment %}
+    {% if post.paperurl %}
+      <p class="publication-links"><a href="{{ post.paperurl }}" target="_blank" rel="noopener">Download Paper</a></p>
+    {% endif %}
   </article>
 </div>

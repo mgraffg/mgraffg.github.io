@@ -6,9 +6,9 @@ CV data, see CLAUDE.md) and generates:
 
   - _publications/*.md  from featured ("producto principal") scientific
     publications (journal articles, book chapters, books, conference
-    proceedings), each carrying its Google Scholar citation link
-    (perfil.json's cita.urlCita) when available. These are collection
-    documents with output disabled in _config.yml: they only ever appear
+    proceedings). The per-article Google Scholar citation links are
+    deliberately not used: they return 404 to visitors without Scholar
+    cookies. These are collection documents with output disabled in _config.yml: they only ever appear
     listed on /publications/, never as their own page.
   - _alumni/*.md         from thesis supervisions where the profile owner
     acted as Director or Co-Director, with the advisee's degree, graduating
@@ -155,8 +155,6 @@ def collect_publications(profile):
                 year = year_match.group(0) if year_match else "1900"
                 authors = entry.get("autores")
                 venue = entry.get("nombreRevista") or entry.get("tituloLibro") or ""
-                cita = entry.get("cita") or {}
-                scholarurl = cita.get("urlCita") if isinstance(cita, dict) else ""
                 items.append({
                     "title": title,
                     "category": category,
@@ -165,7 +163,6 @@ def collect_publications(profile):
                     "venue": venue,
                     "citation": build_citation(entry, authors, year),
                     "paperurl": resolve_doi_url(entry.get("doi")),
-                    "scholarurl": scholarurl or "",
                 })
             except Exception as exc:
                 print(f"warning: skipping malformed entry in {bucket} (id={entry.get('id')}): {exc}", file=sys.stderr)
@@ -274,8 +271,6 @@ def write_publications(items, out_dir):
         ]
         if item["paperurl"]:
             lines.append(f"paperurl: {yaml_str(item['paperurl'])}")
-        if item["scholarurl"]:
-            lines.append(f"scholarurl: {yaml_str(item['scholarurl'])}")
         lines.append("---")
         lines.append("")
         path = out_dir / f"{idx:02d}_publication.md"
