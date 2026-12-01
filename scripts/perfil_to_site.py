@@ -6,8 +6,11 @@ CV data, see CLAUDE.md) and generates:
 
   - _publications/*.md  from featured ("producto principal") scientific
     publications (journal articles, book chapters, books, conference
-    proceedings), each carrying its Google Scholar citation link
-    (perfil.json's cita.urlCita) when available. These are collection
+    proceedings). The per-article Google Scholar citation links are
+    deliberately not used: they return 404 to visitors without Scholar
+    cookies. Publications with no DOI in the profile get one from OpenAlex
+    (by exact title and year; see openalex_doi, scripts/openalex_doi_cache.json
+    and the OPENALEX_API_KEY environment variable). These are collection
     documents with output disabled in _config.yml: they only ever appear
     listed on /publications/, never as their own page.
   - _alumni/*.md         from thesis supervisions where the profile owner
@@ -20,6 +23,11 @@ CV data, see CLAUDE.md) and generates:
 Usage:
     python3 scripts/perfil_to_site.py [path/to/perfil.json]
 
+Optional: set OPENALEX_API_KEY to let the script look up, in OpenAlex, the DOI
+of featured publications that have none in the profile. Without the key (or on
+any network error) it falls back to scripts/openalex_doi_cache.json and warns
+about entries it cannot resolve; it never fails because of OpenAlex.
+
 The script only writes bibliographic/academic metadata that is meant to be
 public (titles, venues, co-author names, advisee names, degrees, years).
 It never reads or emits fields such as CURP, photographs, or internal
@@ -27,12 +35,17 @@ document-storage links.
 """
 
 import json
+import os
 import re
 import sys
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+OPENALEX_CACHE = Path(__file__).resolve().parent / "openalex_doi_cache.json"
+OPENALEX_URL = "https://api.openalex.org/works"
 
 DEGREE_EN = {
     "Maestría": "Master's",
@@ -128,12 +141,82 @@ def resolve_doi_url(doi):
     return f"https://doi.org/{doi}"
 
 
+def normalize_title(title):
+    # Case, whitespace and trailing punctuation are ignored when comparing
+    # a profile title against an OpenAlex title.
+    title = re.sub(r"\s+", " ", title or "").strip().lower()
+    return title.rstrip(" .,;:!?")
+
+
+def load_openalex_cache():
+    try:
+        data = json.loads(OPENALEX_CACHE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        print(f"warning: ignoring unreadable {OPENALEX_CACHE.name}: {exc}", file=sys.stderr)
+        return {}
+
+
+def save_openalex_cache(cache):
+    OPENALEX_CACHE.write_text(
+        json.dumps(cache, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+
+
+def openalex_doi(title, year, cache):
+    """DOI URL for a featured publication with no DOI in the profile.
+
+    Consults the cache (normalised title -> DOI URL) first; on a miss queries
+    OpenAlex by title when OPENALEX_API_KEY is set, accepts only a single work
+    whose title (normalised) and publication year equal the entry's, and
+    records it in `cache`. Returns "" (with a warning) when it cannot resolve
+    it. Never raises and never prints the API key.
+    """
+    key = normalize_title(title)
+    if key in cache:
+        return cache[key]
+    api_key = os.environ.get("OPENALEX_API_KEY")
+    if not api_key:
+        print(f"warning: no DOI for {title!r} and OPENALEX_API_KEY is not set; leaving it without a link", file=sys.stderr)
+        return ""
+    # OpenAlex's search filter treats commas as filter separators.
+    query = urllib.parse.urlencode({
+        "filter": "title.search:" + title.replace(",", " "),
+        "select": "id,doi,title,publication_year",
+        "api_key": api_key,
+    })
+    try:
+        with urllib.request.urlopen(f"{OPENALEX_URL}?{query}", timeout=20) as resp:
+            results = json.load(resp).get("results") or []
+    except Exception as exc:
+        # Report the exception type only: its text may embed the request URL.
+        print(f"warning: OpenAlex lookup failed for {title!r} ({type(exc).__name__}); leaving it without a link", file=sys.stderr)
+        return ""
+    matches = [
+        w for w in results
+        if normalize_title(w.get("title")) == key and str(w.get("publication_year")) == str(year)
+    ]
+    if len(matches) != 1:
+        print(f"warning: OpenAlex gave {len(matches)} acceptable match(es) for {title!r}; leaving it without a link", file=sys.stderr)
+        return ""
+    url = resolve_doi_url(matches[0].get("doi"))
+    if not url:
+        print(f"warning: OpenAlex match for {title!r} has no DOI; leaving it without a link", file=sys.stderr)
+        return ""
+    cache[key] = url
+    return url
+
+
 def collect_publications(profile):
     aportaciones = profile.get("aportaciones") or {}
     if not isinstance(aportaciones, dict):
         print("warning: 'aportaciones' is not an object, skipping all publications", file=sys.stderr)
         aportaciones = {}
     items = []
+    cache = load_openalex_cache()
+    cache_before = dict(cache)
     for bucket, category in PUBLICATION_BUCKETS.items():
         entries = aportaciones.get(bucket) or []
         if not isinstance(entries, list):
@@ -155,8 +238,9 @@ def collect_publications(profile):
                 year = year_match.group(0) if year_match else "1900"
                 authors = entry.get("autores")
                 venue = entry.get("nombreRevista") or entry.get("tituloLibro") or ""
-                cita = entry.get("cita") or {}
-                scholarurl = cita.get("urlCita") if isinstance(cita, dict) else ""
+                paperurl = resolve_doi_url(entry.get("doi"))
+                if not paperurl:
+                    paperurl = openalex_doi(title, year, cache)
                 items.append({
                     "title": title,
                     "category": category,
@@ -164,11 +248,12 @@ def collect_publications(profile):
                     "year": int(year),
                     "venue": venue,
                     "citation": build_citation(entry, authors, year),
-                    "paperurl": resolve_doi_url(entry.get("doi")),
-                    "scholarurl": scholarurl or "",
+                    "paperurl": paperurl,
                 })
             except Exception as exc:
                 print(f"warning: skipping malformed entry in {bucket} (id={entry.get('id')}): {exc}", file=sys.stderr)
+    if cache != cache_before:
+        save_openalex_cache(cache)
     items.sort(key=lambda p: (p["year"], p["title"]))
     return items
 
@@ -274,8 +359,6 @@ def write_publications(items, out_dir):
         ]
         if item["paperurl"]:
             lines.append(f"paperurl: {yaml_str(item['paperurl'])}")
-        if item["scholarurl"]:
-            lines.append(f"scholarurl: {yaml_str(item['scholarurl'])}")
         lines.append("---")
         lines.append("")
         path = out_dir / f"{idx:02d}_publication.md"

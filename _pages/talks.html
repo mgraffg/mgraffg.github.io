@@ -5,10 +5,11 @@ permalink: /talks/
 author_profile: true
 ---
 
-{% comment %}Talks are ordered by the numeric `order` front-matter key (newest = highest), newest first. File names sort as strings (10_talk.md < 2_talk.md), so a new talk only needs the next `order` value. Each talk has `format: video` (a recording) or `format: slides` (a deck) and is listed only in the matching section; a talk that exists in both formats has two files with the same title.{% endcomment %}
+{% comment %}Talks are ordered by the numeric `order` front-matter key (newest = highest), newest first. File names sort as strings (10_talk.md < 2_talk.md), so a new talk only needs the next `order` value. Each talk has `format: video` (a recording) or `format: slides` (a deck) and is listed only in the matching section; a talk that exists in both formats has two files with the same title. A keynote (`keynote: true`) is marked with a "Keynote" badge on its card; keynotes with neither `format` nor `link` (no slides or recording) are listed in the third section, "Other keynotes".{% endcomment %}
 {% assign sorted_talks = site.talks | sort: "order" | reverse %}
 {% assign video_talks = sorted_talks | where: "format", "video" %}
 {% assign slide_talks = sorted_talks | where: "format", "slides" %}
+{% assign keynote_talks = sorted_talks | where: "keynote", true | where_exp: "t", "t.link == nil" %}
 
 {% if slide_talks.size > 0 %}
   <h2 id="slides" class="archive__subtitle">Slides</h2>
@@ -20,6 +21,13 @@ author_profile: true
 {% if video_talks.size > 0 %}
   <h2 id="recorded-talks" class="archive__subtitle">Recorded talks</h2>
   {% for post in video_talks %}
+    {% include archive-single-talk.html %}
+  {% endfor %}
+{% endif %}
+
+{% if keynote_talks.size > 0 %}
+  <h2 id="other-keynotes" class="archive__subtitle">Other keynotes</h2>
+  {% for post in keynote_talks %}
     {% include archive-single-talk.html %}
   {% endfor %}
 {% endif %}
